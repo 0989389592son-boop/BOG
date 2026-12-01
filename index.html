@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SENTINEL-AI | 智慧防盜安防監控系統</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          animation: {
+            'pulse-fast': 'pulse 0.8s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            'alarm-border': 'alarmBorder 0.7s infinite alternate',
+          },
+          keyframes: {
+            alarmBorder: {
+              '0%': { boxShadow: 'inset 0 0 0 4px rgba(239, 68, 68, 0.2), 0 0 15px rgba(239, 68, 68, 0.2)' },
+              '100%': { boxShadow: 'inset 0 0 0 8px rgba(239, 68, 68, 0.95), 0 0 40px rgba(239, 68, 68, 0.85)' },
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #070b14;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* 科技網格背景 */
+    .bg-cyber-grid {
+      background-image:
+        linear-gradient(to right, rgba(30, 41, 59, 0.35) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(30, 41, 59, 0.35) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    /* 鏡頭掃描線效果 */
+    .scan-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(16, 185, 129, 0.8), transparent);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.8);
+      animation: scanMove 3.5s linear infinite;
+      pointer-events: none;
+    }
+
+    @keyframes scanMove {
+      0% { top: 0%; opacity: 0; }
+      10% { opacity: 1; }
+      90% { opacity: 1; }
+      100% { top: 100%; opacity: 0; }
+    }
+
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body class="bg-cyber-grid min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- 全螢幕警報邊框覆蓋層 -->
+  <div id="alarmOverlay" class="fixed inset-0 pointer-events-none z-50 hidden animate-alarm-border"></div>
+
+  <!-- 頂部通知 Toast 容器 (替代 alert) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- 品牌識別 -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <i class="fa-solid fa-shield-halved text-white text-lg"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">SENTINEL<span class="text-emerald-400">-AI</span></h1>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-slate-800 text-cyan-400 border border-cyan-500/30">v2.5 BLE+CV</span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">AI 視覺人體偵測 × ESP32 Pin 39 光學防盜聯防系統</p>
+        </div>
+      </div>
+
+      <!-- 系統主狀態膠囊與功能切換 -->
+      <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+        <!-- 系統警戒狀態指示燈 -->
+        <div id="systemStateBadge" class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-700 text-xs sm:text-sm font-semibold transition-all">
+          <span id="systemStateDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+          <span id="systemStateText" class="text-slate-300">解除警戒 (DISARMED)</span>
+        </div>
+
+        <!-- 靜音開關 -->
+        <button id="muteBtn" onclick="toggleMute()" title="切換警笛音效靜音" class="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 transition active:scale-95">
+          <i id="muteIcon" class="fa-solid fa-volume-high text-emerald-400"></i>
+        </button>
+
+        <!-- ESP32 程式碼檢視按鈕 -->
+        <button onclick="openFirmwareModal()" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs sm:text-sm font-medium transition active:scale-95">
+          <i class="fa-solid fa-microchip"></i>
+          <span>ESP32 韌體程式碼</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 警報橫幅 (觸發時顯示) -->
+  <div id="alarmBanner" class="hidden bg-gradient-to-r from-red-950 via-red-900 to-red-950 border-b border-red-500/60 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-red-600 flex items-center justify-center animate-bounce">
+          <i class="fa-solid fa-triangle-exclamation text-white"></i>
+        </div>
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-white tracking-wide">⚠️ 警報觸發 (INTRUSION DETECTED!)</h2>
+          <p id="alarmReasonText" class="text-xs text-red-200 font-mono">偵測到異常入侵行為，已同步通知 ESP32 執行聲光警告</p>
+        </div>
+      </div>
+      <button onclick="disarmOrResetAlarm()" class="px-4 py-2 rounded-xl bg-white text-red-900 hover:bg-red-50 font-bold text-xs sm:text-sm shadow-lg transition active:scale-95 flex items-center gap-2">
+        <i class="fa-solid fa-bell-slash"></i>
+        <span>解除警報並恢復警戒</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 主要內容網格 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- 左側欄位 (7 cols): AI 視覺監控 + 事件紀錄 -->
+    <div class="lg:col-span-7 flex flex-col gap-6">
+
+      <!-- 1. AI 鏡頭人體偵測卡片 -->
+      <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+        <div class="px-5 py-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <i class="fa-solid fa-video text-emerald-400"></i>
+            <h2 class="font-bold text-white text-base">AI 視覺人體偵測鏡頭</h2>
+            <span id="aiModelStatus" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-amber-400 border border-amber-500/30">
+              AI 模型載入中...
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="switchCamBtn" onclick="switchCamera()" disabled class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-camera-rotate"></i>
+              <span>切換前後鏡頭</span>
+            </button>
+            <button id="toggleCamBtn" onclick="toggleCamera()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-power-off"></i>
+              <span id="toggleCamText">開啟鏡頭</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 影像畫面區 -->
+        <div class="relative w-full aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+          <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
+          <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+          <div id="scanLineEffect" class="scan-line hidden"></div>
+
+          <!-- 鏡頭未開啟時的待機畫面 -->
+          <div id="cameraPlaceholder" class="flex flex-col items-center justify-center text-center p-6">
+            <div class="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mb-3 text-slate-500">
+              <i class="fa-solid fa-eye-slash text-2xl"></i>
+            </div>
+            <p class="text-sm font-semibold text-slate-300">攝影機目前處於待機狀態</p>
+            <p class="text-xs text-slate-500 mt-1 max-w-xs">點擊右上角「開啟鏡頭」啟動 MediaPipe AI 即時人體識別防盜監控</p>
+          </div>
+
+          <!-- 左上角即時 HUD 資訊 -->
+          <div id="cameraHud" class="hidden absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none">
+            <div class="px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur border border-slate-700/70 text-[11px] font-mono text-emerald-400 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span id="hudFps">FPS: --</span>
+              <span class="text-slate-600">|</span>
+              <span id="hudFacing">鏡頭: 後置/預設</span>
+            </div>
+            <div id="hudPersonCount" class="px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur border border-slate-700/70 text-[11px] font-mono text-slate-200">
+              偵測目標: 0 人
+            </div>
+          </div>
+        </div>
+
+        <!-- AI 靈敏度與模擬測試控制列 -->
+        <div class="p-4 bg-slate-950/60 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex-1">
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="text-slate-400 font-medium"><i class="fa-solid fa-sliders mr-1.5 text-cyan-400"></i>AI 人體偵測信心度門檻</span>
+              <span id="confidenceValText" class="font-mono font-bold text-cyan-400">55%</span>
+            </div>
+            <input id="confidenceSlider" type="range" min="25" max="90" value="55" oninput="updateConfidenceThreshold(this.value)" class="w-full accent-cyan-500 cursor-pointer h-1.5 bg-slate-800 rounded-lg" />
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="simulatePersonAlert()" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition active:scale-95 flex items-center gap-1.5">
+              <i class="fa-solid fa-person-running"></i>
+              <span>模擬偵測到人</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 警報歷史事件與抓拍紀錄 -->
+      <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex-1 flex flex-col">
+        <div class="px-5 py-3.5 border-b border-slate-800/80 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-clock-rotate-left text-rose-400"></i>
+            <h2 class="font-bold text-white text-base">入侵警報與抓拍紀錄</h2>
+            <span id="logCountBadge" class="text-xs font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">0</span>
+          </div>
+          <button onclick="clearLogs()" class="text-xs text-slate-400 hover:text-rose-400 transition flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-800">
+            <i class="fa-solid fa-trash-can"></i>
+            <span>清除紀錄</span>
+          </button>
+        </div>
+
+        <div id="eventLogList" class="p-4 flex flex-col gap-3 max-h-80 overflow-y-auto">
+          <div id="emptyLogState" class="text-center py-8 text-slate-500 text-xs">
+            <i class="fa-solid fa-shield-check text-2xl mb-2 block text-slate-600"></i>
+            尚無異常入侵紀錄，系統安全運作中
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- 右側欄位 (5 cols): 系統警戒總控 + ESP32 BLE 連線 + Pin 39 光感監控 + 遠端控制 -->
+    <div class="lg:col-span-5 flex flex-col gap-6">
+
+      <!-- 1. 系統布防 / 撤防總控面板 -->
+      <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-white text-base flex items-center gap-2">
+            <i class="fa-solid fa-tower-broadcast text-emerald-400"></i>
+            <span>防盜保全布防控制</span>
+          </h2>
+          <span class="text-[11px] font-mono text-slate-400">ARM / DISARM</span>
+        </div>
+
+        <p class="text-xs text-slate-400 mb-4 leading-relaxed">
+          啟動「警戒模式」後，當 <span class="text-emerald-400 font-medium">AI 鏡頭偵測到人員</span> 或 <span class="text-cyan-400 font-medium">ESP32 Pin 39 光線異常</span> 時，將立即發出高分貝警笛並連動 ESP32 警告。
+        </p>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="armBtn" onclick="setArmedState(true)" class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition active:scale-95 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-lock"></i>
+            <span>啟動警戒 (ARM)</span>
+          </button>
+          <button id="disarmBtn" onclick="setArmedState(false)" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-sm transition active:scale-95 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-lock-open"></i>
+            <span>解除警戒 (DISARM)</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. Web Bluetooth (BLE) 與 ESP32 連線面板 -->
+      <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-white text-base flex items-center gap-2">
+            <i class="fa-brands fa-bluetooth-b text-blue-400"></i>
+            <span>ESP32 藍牙雙向連線</span>
+          </h2>
+          <span id="bleBadge" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
+            未連線
+          </span>
+        </div>
+
+        <!-- 狀態與裝置資訊顯示 -->
+        <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl p-3 mb-3 space-y-1.5 font-mono text-xs">
+          <div class="flex justify-between">
+            <span class="text-slate-500">連線狀態:</span>
+            <span id="status" class="text-slate-200 font-semibold">狀態：尚未連線</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">裝置資訊:</span>
+            <span id="info" class="text-cyan-400 truncate max-w-[200px]">--</span>
+          </div>
+        </div>
+
+        <!-- 過濾器選項 (方便除錯不同名稱裝置) -->
+        <label class="flex items-center gap-2 text-xs text-slate-400 mb-3 cursor-pointer select-none">
+          <input id="showAllBleDevices" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-blue-500 focus:ring-0" />
+          <span>顯示所有鄰近藍牙裝置（取消過濾 <code class="text-slate-300">Interactive_Device</code>）</span>
+        </label>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="bleConnectBtn" onclick="connect()" class="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-blue-600/20 transition active:scale-95 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-link"></i>
+            <span>連接 ESP32</span>
+          </button>
+          <button id="bleDisconnectBtn" onclick="disconnect()" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-semibold text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-link-slash"></i>
+            <span>中斷連線</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. ESP32 Pin 39 光線感應器防盜監控 -->
+      <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-sun text-amber-400"></i>
+            <h2 class="font-bold text-white text-base">Pin 39 光線感應防盜</h2>
+          </div>
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
+            ADC 0~4095
+          </span>
+        </div>
+
+        <!-- 即時數值與進度條 -->
+        <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 mb-4">
+          <div class="flex items-end justify-between mb-2">
+            <div>
+              <span class="text-xs text-slate-400 block">目前光線感測讀值 (JSON <code class="text-amber-400">l</code>)</span>
+              <span id="light" class="text-3xl font-extrabold font-mono text-white tracking-tight">2450</span>
+              <span class="text-xs font-mono text-slate-500 ml-1">/ 4095</span>
+            </div>
+            <div id="lightStateTag" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
+              環境光線正常
+            </div>
+          </div>
+
+          <!-- 視覺化光線強度與門檻標記條 -->
+          <div class="relative w-full h-3.5 bg-slate-800 rounded-full overflow-hidden mt-3">
+            <div id="lightBarFill" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-150" style="width: 60%;"></div>
+            <!-- 門檻指示線 -->
+            <div id="lightThresholdMarker" class="absolute top-0 bottom-0 w-1 bg-rose-500 shadow-[0_0_8px_#f43f5e]" style="left: 30%;"></div>
+          </div>
+          <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+            <span>0 (全暗/遮蔽)</span>
+            <span id="thresholdMarkerLabel" class="text-rose-400">門檻: 1200</span>
+            <span>4095 (強光)</span>
+          </div>
+
+          <!-- 迷你歷史折線圖 Canvas -->
+          <canvas id="lightChartCanvas" class="w-full h-16 mt-3 rounded-lg bg-slate-900/70 border border-slate-800/80"></canvas>
+        </div>
+
+        <!-- 光線觸發規則設定 -->
+        <div class="space-y-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-400">警報觸發門檻值</span>
+              <span id="lightThresholdVal" class="font-mono font-bold text-rose-400">1200</span>
+            </div>
+            <input id="lightThresholdSlider" type="range" min="100" max="4000" step="50" value="1200" oninput="updateLightThreshold(this.value)" class="w-full accent-rose-500 cursor-pointer h-1.5 bg-slate-800 rounded-lg" />
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+            <select id="lightTriggerMode" onchange="evaluateLightSensor(currentLightValue)" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-cyan-500">
+              <option value="below" selected>低於門檻觸發（模擬有人靠近遮蔽光線）</option>
+              <option value="above">高於門檻觸發（模擬夜間手電筒異常照射）</option>
+            </select>
+
+            <button onclick="simulateLightBlock()" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition active:scale-95 flex items-center justify-center gap-1.5 shrink-0">
+              <i class="fa-solid fa-hand"></i>
+              <span>模擬遮擋光線</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. ESP32 遠端指令與手動控制區 -->
+      <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl p-5 shadow-xl">
+        <h2 class="font-bold text-white text-base mb-3 flex items-center gap-2">
+          <i class="fa-solid fa-terminal text-purple-400"></i>
+          <span>ESP32 遠端指令控制</span>
+        </h2>
+
+        <div class="space-y-3">
+          <!-- OLED 訊息發送 -->
+          <div class="flex gap-2">
+            <input id="oledInput" type="text" placeholder="輸入 OLED 顯示文字 (例: SAFE)" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500" />
+            <button onclick="sendOLED()" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition active:scale-95 shrink-0">
+              傳送 OLED
+            </button>
+          </div>
+
+          <!-- RGB 燈色發送 -->
+          <div class="flex items-center justify-between gap-2 bg-slate-950/70 border border-slate-800 rounded-xl p-2.5">
+            <div class="flex items-center gap-2.5">
+              <input id="rgbInput" type="color" value="#ff0000" class="w-8 h-8 rounded cursor-pointer bg-transparent border-0" />
+              <span class="text-xs text-slate-300">警示 RGB LED 顏色</span>
+            </div>
+            <button onclick="sendRGB()" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition active:scale-95">
+              套用 RGB
+            </button>
+          </div>
+
+          <!-- 快速警報測試指令 -->
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="manualTriggerAlarm()" class="py-2 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-semibold transition active:scale-95">
+              <i class="fa-solid fa-bell mr-1"></i>手動觸發警報
+            </button>
+            <button onclick="disarmOrResetAlarm()" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold transition active:scale-95">
+              <i class="fa-solid fa-rotate-left mr-1"></i>重置警報狀態
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- ESP32 Arduino 韌體程式碼彈出視窗 -->
+  <div id="firmwareModal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <i class="fa-solid fa-microchip text-indigo-400 text-lg"></i>
+          <div>
+            <h3 class="font-bold text-white text-base">ESP32 Arduino 智慧防盜韌體程式碼</h3>
+            <p class="text-xs text-slate-400">支援 Pin 39 光敏電阻讀取、BLE Notify JSON 傳輸與警報指令接收</p>
+          </div>
+        </div>
+        <button onclick="closeFirmwareModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-4 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+        <div class="flex flex-wrap gap-3">
+          <span><strong class="text-amber-400">Pin 39 (VN):</strong> 光線感測器類比輸入</span>
+          <span><strong class="text-rose-400">Pin 25:</strong> 蜂鳴器 / 警報輸出</span>
+          <span><strong class="text-emerald-400">Pin 2:</strong> 內建狀態 LED</span>
+        </div>
+        <button onclick="copyFirmwareCode()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition flex items-center gap-1.5 active:scale-95">
+          <i class="fa-solid fa-copy"></i>
+          <span>一鍵複製程式碼</span>
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto flex-1 bg-[#060911]">
+        <pre id="esp32CodeBlock" class="font-mono text-xs text-slate-300 leading-relaxed whitespace-pre-wrap select-all"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- 抓拍照片放大檢視視窗 -->
+  <div id="snapshotModal" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeSnapshotModal()">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <span id="snapshotModalTitle" class="text-sm font-bold text-white">入侵抓拍影像</span>
+        <button onclick="closeSnapshotModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <img id="snapshotModalImg" src="" alt="入侵抓拍" class="w-full h-auto bg-black" />
+      <div id="snapshotModalDesc" class="p-3 text-xs font-mono text-slate-300 bg-slate-950"></div>
+    </div>
+  </div>
+
+  <!-- 主要邏輯腳本 (使用 ES Module 載入 MediaPipe Tasks Vision) -->
+  <script type="module">
+    import { ObjectDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    // ==========================================
+    // 1. 全域狀態變數
+    // ==========================================
+    let isArmed = false;             // 是否處於警戒布防狀態
+    let isAlarmTriggered = false;    // 是否正在警報中
+    let isMuted = false;             // 是否靜音
+    let lastAlarmTimestamp = 0;      // 防止重複觸發冷卻時間
+
+    // AI 視覺相關
+    let objectDetector = null;
+    let isCameraRunning = false;
+    let currentFacingMode = "environment"; // 預設後鏡頭 (手機防盜常用)
+    let confidenceThreshold = 0.55;
+    let lastVideoTime = -1;
+    let animFrameId = null;
+    let frameCount = 0;
+    let lastFpsTime = performance.now();
+
+    // 光線感應器相關 (Pin 39)
+    window.currentLightValue = 2450;
+    let lightThreshold = 1200;
+    let lightHistory = new Array(40).fill(2450);
+
+    // 警報紀錄陣列
+    let eventLogs = [];
+
+    // ==========================================
+    // 2. BLE UUID 與藍牙連線邏輯 (完全相容指定架構)
+    // ==========================================
+    const SERVICE = "12345678-1234-1234-1234-000000000001";
+    const INFO    = "12345678-1234-1234-1234-000000000010";
+    const DATA    = "12345678-1234-1234-1234-000000000020";
+    const COMMAND = "12345678-1234-1234-1234-000000000030";
+
+    let bleDevice = null;
+    let bleServer = null;
+    let commandChar = null;
+    let dataChar = null;
+
+    window.connect = async function () {
+      if (!navigator.bluetooth) {
+        showToast("此瀏覽器不支援 Web Bluetooth，請使用 Chrome / Edge / Bluefy。", "error");
+        return;
+      }
+      try {
+        document.getElementById("status").innerHTML = "狀態：搜尋裝置中...";
+        const showAll = document.getElementById("showAllBleDevices").checked;
+
+        const requestOptions = showAll
+          ? { acceptAllDevices: true, optionalServices: [SERVICE] }
+          : { filters: [{ name: "Interactive_Device" }], optionalServices: [SERVICE] };
+
+        bleDevice = await navigator.bluetooth.requestDevice(requestOptions);
+
+        bleServer = await bleDevice.gatt.connect();
+        document.getElementById("status").innerHTML = "狀態：已連線";
+        updateBleBadge(true, bleDevice.name || "ESP32");
+
+        bleDevice.addEventListener("gattserverdisconnected", () => {
+          document.getElementById("status").innerHTML = "狀態：斷線";
+          updateBleBadge(false);
+          commandChar = null;
+          dataChar = null;
+          showToast("ESP32 藍牙連線已中斷", "warning");
+        });
+
+        let service = await bleServer.getPrimaryService(SERVICE);
+
+        // 讀取裝置資訊
+        try {
+          let infoChar = await service.getCharacteristic(INFO);
+          let infoValue = await infoChar.readValue();
+          document.getElementById("info").innerHTML = new TextDecoder().decode(infoValue);
+        } catch (infoErr) {
+          document.getElementById("info").innerHTML = bleDevice.name || "Interactive_Device";
+        }
+
+        // 訂閱感測器資料
+        dataChar = await service.getCharacteristic(DATA);
+        await dataChar.startNotifications();
+        dataChar.addEventListener("characteristicvaluechanged", (event) => {
+          let text = new TextDecoder().decode(event.target.value);
+          try {
+            let json = JSON.parse(text);
+            // 更新畫面 (配合 ESP32 縮短的 JSON key: l 為 Pin 39 光線值)
+            if (json.l !== undefined) {
+              updateLightUI(Number(json.l));
+            }
+          } catch (e) {
+            console.log("JSON parse error:", text, e);
+          }
+        });
+
+        // 取得指令特徵值
+        commandChar = await service.getCharacteristic(COMMAND);
+        document.getElementById("status").innerHTML = "狀態：ESP32 已就緒";
+        showToast("成功連接 ESP32 智慧防盜模組！", "success");
+
+        // 同步目前警戒狀態給 ESP32
+        await sendCmd(isArmed ? "OLED:SYSTEM ARMED" : "OLED:DISARMED");
+
+      } catch (e) {
+        console.error(e);
+        document.getElementById("status").innerHTML = "錯誤：" + e.message;
+        updateBleBadge(false);
+      }
+    };
+
+    window.sendCmd = async function (cmdStr) {
+      if (!commandChar) {
+        // 若未連線且非背景自動同步，提示使用者
+        return false;
+      }
+      try {
+        await commandChar.writeValue(new TextEncoder().encode(cmdStr));
+        return true;
+      } catch (err) {
+        console.error("BLE Write Error:", err);
+        return false;
+      }
+    };
+
+    window.sendOLED = async function () {
+      let text = document.getElementById("oledInput").value;
+      if (text.trim() === "") return;
+      const ok = await sendCmd("OLED:" + text);
+      if (ok) {
+        showToast(`已傳送 OLED 指令: ${text}`, "success");
+      } else {
+        showToast("請先連接 ESP32 藍牙裝置", "warning");
+      }
+    };
+
+    window.sendRGB = async function () {
+      let colorHex = document.getElementById("rgbInput").value;
+      const ok = await sendCmd("RGB:" + colorHex);
+      if (ok) {
+        showToast(`已傳送 RGB 顏色: ${colorHex}`, "success");
+      } else {
+        showToast("請先連接 ESP32 藍牙裝置", "warning");
+      }
+    };
+
+    window.disconnect = function () {
+      if (bleDevice && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+      }
+      commandChar = null;
+      dataChar = null;
+      bleServer = null;
+      document.getElementById("status").innerHTML = "狀態：已斷線";
+      updateBleBadge(false);
+      showToast("已主動中斷藍牙連線", "info");
+    };
+
+    function updateBleBadge(connected, name = "") {
+      const badge = document.getElementById("bleBadge");
+      if (connected) {
+        badge.className = "text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40";
+        badge.textContent = `已連線 (${name})`;
+      } else {
+        badge.className = "text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700";
+        badge.textContent = "未連線";
+      }
+    }
+
+    // ==========================================
+    // 3. MediaPipe AI 視覺人體偵測初始化與執行
+    // ==========================================
+    async function initMediaPipe() {
+      const statusEl = document.getElementById("aiModelStatus");
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        objectDetector = await ObjectDetector.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
+            delegate: "GPU"
+          },
+          scoreThreshold: confidenceThreshold,
+          runningMode: "VIDEO",
+          categoryAllowlist: ["person"] // 僅偵測「人」以提升效能與準確率
+        });
+        statusEl.className = "text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
+        statusEl.textContent = "AI 模型就緒 (EfficientDet)";
+      } catch (err) {
+        console.error("MediaPipe Init Error:", err);
+        statusEl.className = "text-[11px] font-mono px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30";
+        statusEl.textContent = "AI 模型載入失敗";
+        showToast("AI 視覺模型載入失敗，請檢查網路連線", "error");
+      }
+    }
+
+    window.toggleCamera = async function () {
+      if (isCameraRunning) {
+        stopCamera();
+      } else {
+        await startCamera();
+      }
+    };
+
+    async function startCamera() {
+      const video = document.getElementById("webcamVideo");
+      const placeholder = document.getElementById("cameraPlaceholder");
+      const hud = document.getElementById("cameraHud");
+      const scanLine = document.getElementById("scanLineEffect");
+      const toggleBtn = document.getElementById("toggleCamBtn");
+      const toggleText = document.getElementById("toggleCamText");
+      const switchBtn = document.getElementById("switchCamBtn");
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: currentFacingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+
+        video.srcObject = stream;
+        await video.play();
+
+        isCameraRunning = true;
+        video.classList.remove("hidden");
+        placeholder.classList.add("hidden");
+        hud.classList.remove("hidden");
+        scanLine.classList.remove("hidden");
+        switchBtn.disabled = false;
+
+        toggleBtn.className = "px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white shadow-md shadow-rose-600/20 transition flex items-center gap-1.5";
+        toggleText.textContent = "關閉鏡頭";
+        document.getElementById("hudFacing").textContent =
+          `鏡頭: ${currentFacingMode === "environment" ? "後置鏡頭" : "前置鏡頭"}`;
+
+        // 自動啟動警戒模式方便測試
+        if (!isArmed) {
+          setArmedState(true);
+        }
+
+        detectLoop();
+      } catch (err) {
+        console.error("Camera Error:", err);
+        showToast("無法存取攝影機，請確認已授予瀏覽器鏡頭權限。", "error");
+      }
+    }
+
+    function stopCamera() {
+      const video = document.getElementById("webcamVideo");
+      const canvas = document.getElementById("overlayCanvas");
+      const ctx = canvas.getContext("2d");
+
+      isCameraRunning = false;
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach((track) => track.stop());
+        video.srcObject = null;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      video.classList.add("hidden");
+      document.getElementById("cameraPlaceholder").classList.remove("hidden");
+      document.getElementById("cameraHud").classList.add("hidden");
+      document.getElementById("scanLineEffect").classList.add("hidden");
+      document.getElementById("switchCamBtn").disabled = true;
+
+      const toggleBtn = document.getElementById("toggleCamBtn");
+      toggleBtn.className = "px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5";
+      document.getElementById("toggleCamText").textContent = "開啟鏡頭";
+    }
+
+    window.switchCamera = async function () {
+      currentFacingMode = currentFacingMode === "environment" ? "user" : "environment";
+      if (isCameraRunning) {
+        stopCamera();
+        await startCamera();
+      }
+    };
+
+    window.updateConfidenceThreshold = function (val) {
+      confidenceThreshold = Number(val) / 100;
+      document.getElementById("confidenceValText").textContent = `${val}%`;
+      if (objectDetector) {
+        objectDetector.setOptions({ scoreThreshold: confidenceThreshold });
+      }
+    };
+
+    function detectLoop() {
+      if (!isCameraRunning) return;
+
+      const video = document.getElementById("webcamVideo");
+      const canvas = document.getElementById("overlayCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // 動態同步 Canvas 解析度
+      if (video.videoWidth > 0 && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+
+      // 計算 FPS
+      frameCount++;
+      const now = performance.now();
+      if (now - lastFpsTime >= 1000) {
+        document.getElementById("hudFps").textContent = `FPS: ${frameCount}`;
+        frameCount = 0;
+        lastFpsTime = now;
+      }
+
+      if (objectDetector && video.currentTime !== lastVideoTime && video.readyState >= 2) {
+        lastVideoTime = video.currentTime;
+        const detections = objectDetector.detectForVideo(video, now);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const people = detections.detections || [];
+        document.getElementById("hudPersonCount").textContent = `偵測目標: ${people.length} 人`;
+
+        if (people.length > 0) {
+          people.forEach((det) => {
+            const box = det.boundingBox;
+            const score = Math.round(det.categories[0].score * 100);
+
+            // 警戒中畫紅色框，未警戒畫綠色框
+            const strokeColor = isArmed ? "#ef4444" : "#10b981";
+            const bgColor = isArmed ? "rgba(239, 68, 68, 0.85)" : "rgba(16, 185, 129, 0.85)";
+
+            // 外框
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(box.originX, box.originY, box.width, box.height);
+
+            // 科技感四角加粗標記
+            const cornerLen = Math.min(24, box.width * 0.25, box.height * 0.25);
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            // 左上
+            ctx.moveTo(box.originX, box.originY + cornerLen);
+            ctx.lineTo(box.originX, box.originY);
+            ctx.lineTo(box.originX + cornerLen, box.originY);
+            // 右上
+            ctx.moveTo(box.originX + box.width - cornerLen, box.originY);
+            ctx.lineTo(box.originX + box.width, box.originY);
+            ctx.lineTo(box.originX + box.width, box.originY + cornerLen);
+            // 左下
+            ctx.moveTo(box.originX, box.originY + box.height - cornerLen);
+            ctx.lineTo(box.originX, box.originY + box.height);
+            ctx.lineTo(box.originX + cornerLen, box.originY + box.height);
+            // 右下
+            ctx.moveTo(box.originX + box.width - cornerLen, box.originY + box.height);
+            ctx.lineTo(box.originX + box.width, box.originY + box.height);
+            ctx.lineTo(box.originX + box.width, box.originY + box.height - cornerLen);
+            ctx.stroke();
+
+            // 標籤文字背板
+            const label = `PERSON ${score}%`;
+            ctx.font = "bold 16px 'JetBrains Mono', monospace";
+            const textWidth = ctx.measureText(label).width;
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(box.originX, Math.max(0, box.originY - 28), textWidth + 16, 28);
+
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(label, box.originX + 8, Math.max(20, box.originY - 8));
+          });
+
+          // 若系統處於警戒狀態，觸發入侵警報！
+          if (isArmed) {
+            const topScore = Math.round(people[0].categories[0].score * 100);
+            triggerAlarm(`AI 鏡頭偵測到人員入侵 (信心度 ${topScore}%)`);
+          }
+        }
+      }
+
+      animFrameId = requestAnimationFrame(detectLoop);
+    }
+
+    // ==========================================
+    // 4. ESP32 Pin 39 光線感應器資料處理與繪圖
+    // ==========================================
+    function updateLightUI(val) {
+      window.currentLightValue = val;
+      const clamped = Math.max(0, Math.min(4095, val));
+      document.getElementById("light").textContent = clamped;
+
+      const percent = (clamped / 4095) * 100;
+      document.getElementById("lightBarFill").style.width = `${percent}%`;
+
+      // 更新歷史折線圖
+      lightHistory.push(clamped);
+      if (lightHistory.length > 40) lightHistory.shift();
+      drawLightChart();
+
+      // 評估是否觸發警報
+      evaluateLightSensor(clamped);
+    }
+
+    window.evaluateLightSensor = function (val) {
+      const mode = document.getElementById("lightTriggerMode").value;
+      const tag = document.getElementById("lightStateTag");
+      const isAbnormal = mode === "below" ? val < lightThreshold : val > lightThreshold;
+
+      if (isAbnormal) {
+        tag.className = "px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-semibold animate-pulse";
+        tag.textContent = mode === "below" ? "⚠️ 光線遭遮蔽異常" : "⚠️ 強光照射異常";
+
+        if (isArmed) {
+          const reason = mode === "below"
+            ? `ESP32 Pin 39 光線遮蔽異常 (讀值 ${val} < ${lightThreshold})`
+            : `ESP32 Pin 39 強光照射異常 (讀值 ${val} > ${lightThreshold})`;
+          triggerAlarm(reason);
+        }
+      } else {
+        tag.className = "px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold";
+        tag.textContent = "環境光線正常";
+      }
+    };
+
+    window.updateLightThreshold = function (val) {
+      lightThreshold = Number(val);
+      document.getElementById("lightThresholdVal").textContent = lightThreshold;
+      document.getElementById("thresholdMarkerLabel").textContent = `門檻: ${lightThreshold}`;
+      const markerPercent = (lightThreshold / 4095) * 100;
+      document.getElementById("lightThresholdMarker").style.left = `${markerPercent}%`;
+      evaluateLightSensor(window.currentLightValue);
+    };
+
+    function drawLightChart() {
+      const canvas = document.getElementById("lightChartCanvas");
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== rect.width || canvas.height !== rect.height) {
+        canvas.width = rect.width || 300;
+        canvas.height = rect.height || 64;
+      }
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // 畫門檻虛線
+      const threshY = h - (lightThreshold / 4095) * h;
+      ctx.strokeStyle = "rgba(244, 63, 94, 0.5)";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, threshY);
+      ctx.lineTo(w, threshY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 畫光線折線
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      lightHistory.forEach((v, idx) => {
+        const x = (idx / (lightHistory.length - 1)) * w;
+        const y = h - (v / 4095) * h;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // ==========================================
+    // 5. 警報核心系統、Web Audio 警笛與抓拍紀錄
+    // ==========================================
+    let audioCtx = null;
+    let sirenInterval = null;
+
+    function startSirenAudio() {
+      if (isMuted || sirenInterval) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+
+        let highTone = true;
+        const playBeep = () => {
+          if (isMuted || !isAlarmTriggered) return;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(highTone ? 960 : 720, audioCtx.currentTime);
+          highTone = !highTone;
+
+          gain.gain.setValueAtTime(0.22, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.28);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.29);
+        };
+
+        playBeep();
+        sirenInterval = setInterval(playBeep, 300);
+      } catch (e) {
+        console.warn("AudioContext error:", e);
+      }
+    }
+
+    function stopSirenAudio() {
+      if (sirenInterval) {
+        clearInterval(sirenInterval);
+        sirenInterval = null;
+      }
+    }
+
+    window.toggleMute = function () {
+      isMuted = !isMuted;
+      const icon = document.getElementById("muteIcon");
+      if (isMuted) {
+        icon.className = "fa-solid fa-volume-xmark text-rose-400";
+        stopSirenAudio();
+        showToast("警笛音效已靜音", "info");
+      } else {
+        icon.className = "fa-solid fa-volume-high text-emerald-400";
+        if (isAlarmTriggered) startSirenAudio();
+        showToast("已開啟警笛音效", "info");
+      }
+    };
+
+    window.setArmedState = async function (arm) {
+      isArmed = arm;
+      const badge = document.getElementById("systemStateBadge");
+      const dot = document.getElementById("systemStateDot");
+      const text = document.getElementById("systemStateText");
+
+      if (isArmed) {
+        badge.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-950/90 border border-emerald-500/50 text-xs sm:text-sm font-semibold transition-all";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping";
+        text.className = "text-emerald-300";
+        text.textContent = "警戒中 (ARMED)";
+        showToast("系統已進入警戒布防狀態", "success");
+        await sendCmd("OLED:SYSTEM ARMED");
+        await sendCmd("RGB:#00ff00");
+      } else {
+        stopAlarmEffects();
+        badge.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-700 text-xs sm:text-sm font-semibold transition-all";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-slate-500";
+        text.className = "text-slate-300";
+        text.textContent = "解除警戒 (DISARMED)";
+        showToast("已解除系統警戒", "info");
+        await sendCmd("ALARM:OFF");
+        await sendCmd("OLED:DISARMED");
+        await sendCmd("RGB:#0000ff");
+      }
+    };
+
+    async function triggerAlarm(reason) {
+      const now = Date.now();
+      // 3 秒內避免重複寫入多筆相同警報紀錄
+      const isNewEvent = !isAlarmTriggered || (now - lastAlarmTimestamp > 3500);
+      lastAlarmTimestamp = now;
+
+      if (!isAlarmTriggered) {
+        isAlarmTriggered = true;
+        document.getElementById("alarmOverlay").classList.remove("hidden");
+        document.getElementById("alarmBanner").classList.remove("hidden");
+
+        const badge = document.getElementById("systemStateBadge");
+        const dot = document.getElementById("systemStateDot");
+        const text = document.getElementById("systemStateText");
+        badge.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-red-950 border border-red-500 text-xs sm:text-sm font-bold animate-pulse";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+        text.className = "text-red-300";
+        text.textContent = "警報觸發 (INTRUSION!)";
+
+        startSirenAudio();
+
+        // 同步發送警報指令給 ESP32
+        await sendCmd("ALARM:ON");
+        await sendCmd("RGB:#ff0000");
+        await sendCmd("OLED:INTRUDER ALERT!");
+      }
+
+      document.getElementById("alarmReasonText").textContent = reason;
+
+      if (isNewEvent) {
+        const snapshotUrl = captureCameraSnapshot();
+        addEventLog(reason, snapshotUrl);
+      }
+    }
+
+    function stopAlarmEffects() {
+      isAlarmTriggered = false;
+      document.getElementById("alarmOverlay").classList.add("hidden");
+      document.getElementById("alarmBanner").classList.add("hidden");
+      stopSirenAudio();
+    }
+
+    window.disarmOrResetAlarm = async function () {
+      stopAlarmEffects();
+      await sendCmd("ALARM:OFF");
+      if (isArmed) {
+        setArmedState(true);
+      } else {
+        setArmedState(false);
+      }
+    };
+
+    function captureCameraSnapshot() {
+      if (!isCameraRunning) return null;
+      const video = document.getElementById("webcamVideo");
+      const overlay = document.getElementById("overlayCanvas");
+      if (video.videoWidth === 0) return null;
+
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = video.videoWidth;
+      tempCanvas.height = video.videoHeight;
+      const ctx = tempCanvas.getContext("2d");
+
+      // 繪製原始影像與 AI 偵測框
+      ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+      ctx.drawImage(overlay, 0, 0, tempCanvas.width, tempCanvas.height);
+
+      // 加上時間浮水印
+      const timeStr = new Date().toLocaleString("zh-TW");
+      ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+      ctx.fillRect(0, tempCanvas.height - 32, tempCanvas.width, 32);
+      ctx.fillStyle = "#f87171";
+      ctx.font = "bold 14px 'JetBrains Mono', monospace";
+      ctx.fillText(`REC | ${timeStr} | SENTINEL-AI`, 12, tempCanvas.height - 11);
+
+      return tempCanvas.toDataURL("image/jpeg", 0.8);
+    }
+
+    function addEventLog(reason, snapshotUrl) {
+      const timeStr = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+      const logItem = { id: Date.now(), time: timeStr, reason, snapshotUrl };
+      eventLogs.unshift(logItem);
+      renderEventLogs();
+    }
+
+    function renderEventLogs() {
+      const container = document.getElementById("eventLogList");
+      const badge = document.getElementById("logCountBadge");
+      badge.textContent = eventLogs.length;
+
+      if (eventLogs.length === 0) {
+        container.innerHTML = `
+          <div id="emptyLogState" class="text-center py-8 text-slate-500 text-xs">
+            <i class="fa-solid fa-shield-check text-2xl mb-2 block text-slate-600"></i>
+            尚無異常入侵紀錄，系統安全運作中
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = eventLogs.map((item) => `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/90 border border-rose-500/30 hover:border-rose-500/60 transition">
+          <div class="flex items-center gap-3 min-w-0">
+            ${item.snapshotUrl
+              ? `<img src="${item.snapshotUrl}" onclick="openSnapshotModal('${item.snapshotUrl}', '${item.time} - ${item.reason}')" class="w-16 h-11 object-cover rounded-lg border border-slate-700 cursor-pointer hover:opacity-80 shrink-0" title="點擊放大檢視" />`
+              : `<div class="w-16 h-11 rounded-lg bg-rose-950/50 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0"><i class="fa-solid fa-sensor-triangle-exclamation"></i></div>`
+            }
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">${item.time}</span>
+                <span class="text-xs font-bold text-white truncate">防盜警報觸發</span>
+              </div>
+              <p class="text-xs text-slate-400 truncate mt-1">${item.reason}</p>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.clearLogs = function () {
+      eventLogs = [];
+      renderEventLogs();
+      showToast("已清除所有警報紀錄", "info");
+    };
+
+    // ==========================================
+    // 6. 模擬測試按鈕功能 (無硬體亦可完整體驗)
+    // ==========================================
+    window.simulatePersonAlert = function () {
+      if (!isArmed) setArmedState(true);
+      triggerAlarm("【模擬測試】AI 鏡頭偵測到人員入侵 (信心度 94%)");
+    };
+
+    window.simulateLightBlock = function () {
+      if (!isArmed) setArmedState(true);
+      const simulatedVal = Math.max(50, lightThreshold - 450);
+      updateLightUI(simulatedVal);
+      // 2.5 秒後自動恢復正常光線值
+      setTimeout(() => {
+        updateLightUI(2500);
+      }, 2500);
+    };
+
+    window.manualTriggerAlarm = function () {
+      if (!isArmed) setArmedState(true);
+      triggerAlarm("使用者手動觸發緊急防盜警報");
+    };
+
+    // ==========================================
+    // 7. 彈窗與 Toast 通知工具
+    // ==========================================
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const toast = document.createElement("div");
+
+      const styles = {
+        success: "bg-emerald-950/95 border-emerald-500/60 text-emerald-200",
+        error: "bg-rose-950/95 border-rose-500/60 text-rose-200",
+        warning: "bg-amber-950/95 border-amber-500/60 text-amber-200",
+        info: "bg-slate-900/95 border-slate-700 text-slate-200"
+      };
+
+      const icons = {
+        success: "fa-circle-check text-emerald-400",
+        error: "fa-circle-exclamation text-rose-400",
+        warning: "fa-triangle-exclamation text-amber-400",
+        info: "fa-circle-info text-cyan-400"
+      };
+
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium transition-all duration-300 ${styles[type] || styles.info}`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-sm"></i><span>${message}</span>`;
+
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    window.openSnapshotModal = function (imgSrc, desc) {
+      document.getElementById("snapshotModalImg").src = imgSrc;
+      document.getElementById("snapshotModalDesc").textContent = desc;
+      document.getElementById("snapshotModal").classList.remove("hidden");
+    };
+
+    window.closeSnapshotModal = function () {
+      document.getElementById("snapshotModal").classList.add("hidden");
+    };
+
+    // ==========================================
+    // 8. 內建 ESP32 Arduino 韌體程式碼
+    // ==========================================
+    const ESP32_ARDUINO_CODE = `/*
+ * ESP32 智慧防盜器韌體 (支援 BLE 雙向通訊 + Pin 39 光線感測器)
+ * 裝置名稱: Interactive_Device
+ * 硬體接線:
+ *   - 光敏電阻分壓模組 AO -> GPIO 39 (Sensor VN)
+ *   - 蜂鳴器 / 警報器      -> GPIO 25
+ *   - 狀態指示 LED         -> GPIO 2 (內建 LED)
+ */
+
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
+
+// 必須與網頁端完全一致的 UUID
+#define SERVICE_UUID  "12345678-1234-1234-1234-000000000001"
+#define INFO_UUID     "12345678-1234-1234-1234-000000000010"
+#define DATA_UUID     "12345678-1234-1234-1234-000000000020"
+#define COMMAND_UUID  "12345678-1234-1234-1234-000000000030"
+
+const int LIGHT_SENSOR_PIN = 39; // Pin 39 (輸入專用 ADC1_CH3)
+const int BUZZER_PIN       = 25; // 蜂鳴器腳位
+const int LED_PIN          = 2;  // 內建 LED
+
+BLEServer* pServer = NULL;
+BLECharacteristic* pDataChar = NULL;
+bool deviceConnected = false;
+bool alarmActive = false;
+unsigned long lastSendTime = 0;
+
+// 連線狀態回呼
+class MyServerCallbacks: public BLEServerCallbacks {
+  void onConnect(BLEServer* pServer) {
+    deviceConnected = true;
+    Serial.println("BLE 客戶端已連線");
+  }
+  void onDisconnect(BLEServer* pServer) {
+    deviceConnected = false;
+    Serial.println("BLE 客戶端已斷線，重新廣播...");
+    BLEDevice::startAdvertising();
+  }
+};
+
+// 接收網頁端指令回呼
+class CommandCallbacks: public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *pCharacteristic) {
+    String cmd = pCharacteristic->getValue().c_str();
+    if (cmd.length() > 0) {
+      Serial.print("收到指令: ");
+      Serial.println(cmd);
+
+      if (cmd == "ALARM:ON") {
+        alarmActive = true;
+      } else if (cmd == "ALARM:OFF") {
+        alarmActive = false;
+        digitalWrite(BUZZER_PIN, LOW);
+        digitalWrite(LED_PIN, LOW);
+      } else if (cmd.startsWith("OLED:")) {
+        String msg = cmd.substring(5);
+        Serial.println("[OLED 顯示] " + msg);
+      } else if (cmd.startsWith("RGB:")) {
+        String hexColor = cmd.substring(4);
+        Serial.println("[RGB 顏色] " + hexColor);
+      }
+    }
+  }
+};
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LIGHT_SENSOR_PIN, INPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(LED_PIN, OUTPUT);
+
+  // 初始化 BLE
+  BLEDevice::init("Interactive_Device");
+  pServer = BLEDevice::createServer();
+  pServer->setCallbacks(new MyServerCallbacks());
+
+  BLEService *pService = pServer->createService(SERVICE_UUID);
+
+  // INFO 特徵值
+  BLECharacteristic *pInfoChar = pService->createCharacteristic(
+    INFO_UUID, BLECharacteristic::PROPERTY_READ
+  );
+  pInfoChar->setValue("ESP32-Sentinel-Pin39");
+
+  // DATA 特徵值 (Notify 感測器數值)
+  pDataChar = pService->createCharacteristic(
+    DATA_UUID, BLECharacteristic::PROPERTY_NOTIFY
+  );
+  pDataChar->addDescriptor(new BLE2902());
+
+  // COMMAND 特徵值 (接收網頁控制指令)
+  BLECharacteristic *pCmdChar = pService->createCharacteristic(
+    COMMAND_UUID, BLECharacteristic::PROPERTY_WRITE
+  );
+  pCmdChar->setCallbacks(new CommandCallbacks());
+
+  pService->start();
+  BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
+  pAdvertising->addServiceUUID(SERVICE_UUID);
+  pAdvertising->setScanResponse(true);
+  BLEDevice::startAdvertising();
+  Serial.println("ESP32 智慧防盜器已啟動，等待藍牙連線...");
+}
+
+void loop() {
+  // 若警報啟動，讓蜂鳴器與 LED 閃爍鳴叫
+  if (alarmActive) {
+    digitalWrite(LED_PIN, (millis() / 150) % 2);
+    digitalWrite(BUZZER_PIN, (millis() / 200) % 2);
+  }
+
+  // 每 250ms 讀取 Pin 39 光線數值並透過 BLE 發送 JSON
+  if (deviceConnected && (millis() - lastSendTime >= 250)) {
+    lastSendTime = millis();
+    int lightVal = analogRead(LIGHT_SENSOR_PIN); // 0 ~ 4095
+
+    // 組合與網頁端相容的 JSON 格式: {"l": 1234}
+    String jsonPayload = "{\\"l\\":" + String(lightVal) + "}";
+    pDataChar->setValue(jsonPayload.c_str());
+    pDataChar->notify();
+  }
+}`;
+
+    window.openFirmwareModal = function () {
+      document.getElementById("esp32CodeBlock").textContent = ESP32_ARDUINO_CODE;
+      document.getElementById("firmwareModal").classList.remove("hidden");
+    };
+
+    window.closeFirmwareModal = function () {
+      document.getElementById("firmwareModal").classList.add("hidden");
+    };
+
+    window.copyFirmwareCode = function () {
+      const textarea = document.createElement("textarea");
+      textarea.value = ESP32_ARDUINO_CODE;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      showToast("已將 ESP32 Arduino 程式碼複製到剪貼簿！", "success");
+    };
+
+    // ==========================================
+    // 9. 頁面載入初始化
+    // ==========================================
+    window.addEventListener("DOMContentLoaded", () => {
+      initMediaPipe();
+      updateLightThreshold(1200);
+      drawLightChart();
+      window.addEventListener("resize", drawLightChart);
+    });
+  </script>
+</body>
+</html>
